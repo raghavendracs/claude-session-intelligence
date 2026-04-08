@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "sessionRetention": {
+    "maxFiles": 30
+  },
+  "skillMd": {
+    "maxEntries": 15,
+    "promotionThreshold": 3,
+    "decayAfterSessions": 5
+  },
+  "analysis": {
+    "contextBloatTokens": 2000,
+    "fullReadLineThreshold": 100,
+    "multiTurnCollapseMinTurns": 3
+  },
+  "api": {
+    "model": "claude-sonnet-4-6-20250514"
+  }
+}

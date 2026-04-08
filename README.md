@@ -1,93 +1,104 @@
-# cc-share
+# Session Intelligence for Claude Code
 
-A tiny CLI to export and share Claude Code sessions with teammates.
+Automatically analyses every Claude Code session at exit. Detects token waste, prompt gaps, and tool misuse. Compounds learnings into a rolling SKILL.md that improves sessions over time.
+
+## Prerequisites
+
+- **Node >= 18** (Claude Code requirement)
+- **`ANTHROPIC_API_KEY`** in environment (Claude Code already requires this)
+- **Claude Code** installed
 
 ## Install
 
-```bash
-npm install -g cc-share
-```
-
-Or run directly without installing:
+**From a cloned repo:**
 
 ```bash
-npx cc-share list
+git clone https://github.com/anthropics/session-intelligence-skill.git
+cd session-intelligence-skill
+bash install.sh
 ```
 
-## Commands
-
-### `cc-share list`
-Show your recent Claude Code sessions.
-
-```
-  Recent Claude Code sessions
-  /Users/you/.claude/projects
-
-   1. 07 Apr 09:15  ~/my-project     10 events   The auth middleware is not passing the user object…
-   2. 06 Apr 17:42  ~/api-service     8 events   Refactor the rate limiter to use Redis instead of…
-```
-
----
-
-### `cc-share preview [session-id]`
-Print a quick summary of a session in the terminal. Omit the ID to pick interactively.
+**From remote (one-liner):**
 
 ```bash
-cc-share preview          # interactive picker
-cc-share preview abc123   # by ID prefix
+curl -fsSL https://raw.githubusercontent.com/anthropics/session-intelligence-skill/main/install.sh | bash
 ```
 
----
+**Verify:** Run any Claude Code session, then check `.claude/session-learnings/` for a new file.
 
-### `cc-share export [session-id]`
-Export a session to a Markdown file — ready to paste into Notion, Slack, a PR, or email.
+## What it does
+
+| Phase | Where | What |
+|-------|-------|------|
+| Phase 1 | Local | Parses transcript JSONL. Detects duplicate reads, full reads without offset/limit, Bash-instead-of-tool, error roundtrips, context bloat, clarification loops, multi-turn collapse candidates. |
+| Phase 2 | API call | Sends the digest (~500-800 tokens) to Claude. Produces actionable learnings, detailed findings, scores, before/after examples. |
+| Output 1 | `.claude/skills/session-learning/SKILL.md` | Rolling promoted learnings. Loaded at every session start. Entries promote (NEW -> OBSERVED -> PROMOTED) and decay automatically. |
+| Output 2 | `.claude/session-learnings/YYYY-MM-DD-*.md` | Detailed per-session file. Max 30 retained. |
+
+## Configure
+
+All settings in `.claude/hooks/config.json`. Every key is optional — omit to use defaults.
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `sessionRetention.maxFiles` | `30` | Max session files before oldest is pruned |
+| `skillMd.maxEntries` | `15` | Max entries in SKILL.md |
+| `skillMd.promotionThreshold` | `3` | Sessions seen before learning is promoted |
+| `skillMd.decayAfterSessions` | `5` | Sessions without seeing a learning before it decays |
+| `analysis.contextBloatTokens` | `2000` | Token threshold for flagging large tool outputs |
+| `analysis.fullReadLineThreshold` | `100` | Line count above which a full read (no offset/limit) is flagged |
+| `analysis.multiTurnCollapseMinTurns` | `3` | Minimum sequential single-tool turns to flag as collapsible |
+| `api.model` | `claude-sonnet-4-6-20250514` | Model for Phase 2 analysis |
+
+## Update
 
 ```bash
-cc-share export                        # interactive picker
-cc-share export abc123                 # by ID prefix
-cc-share export abc123 -o session.md   # custom output path
+# 1. Check CHANGELOG.md for [BREAKING] entries since your VERSION
+# 2. Back up .claude/hooks/config.json (your customisations)
+# 3. Re-run install (install.sh never overwrites existing files)
+# 4. To force-update hook code: delete .claude/hooks/*.ts and .claude/hooks/lib/*.ts, then re-run install
 ```
 
-The Markdown file includes:
-- Every user message and Claude response
-- Tool calls (file reads/writes, bash commands) with icons
-- Collapsible tool output blocks
-- Timestamp, project path, and stats
+`config.json`, `SKILL.md`, and `session-learnings/` are never overwritten on update.
 
----
-
-### `cc-share gist [session-id]`
-Publish a session directly to a **GitHub Gist** and get a shareable link. Requires the [GitHub CLI](https://cli.github.com) (`gh`) to be installed and authenticated.
-
-```bash
-cc-share gist             # interactive picker → creates a secret gist
-cc-share gist abc123      # by ID prefix
-cc-share gist --public    # make it publicly discoverable
-```
-
-Output:
-```
-  ✔ Published!
-
-  Gist URL:  https://gist.github.com/yourname/abc123def456
-
-  Send this link to your teammate. They can read it directly on GitHub.
-```
-
----
-
-## How sessions are stored
-
-Claude Code saves every session as a `.jsonl` file in:
+## How it works
 
 ```
-~/.claude/projects/<project-name>/<session-id>.jsonl
+Claude Code session ends
+        |
+        v
+  Stop hook fires → reads transcript JSONL from stdin payload
+        |
+        v
+  Phase 1 (local) → TranscriptDigest (~500-800 tokens)
+        |
+        v
+  Phase 2 (API)   → SessionAnalysis (learnings, scores, examples)
+        |
+        v
+  Update SKILL.md (merge, promote, decay)
+        |
+        v
+  Write session file (.claude/session-learnings/)
 ```
 
-`cc-share` reads these files directly — no Claude account or API key needed.
+## File structure (installed)
 
-## Requirements
-
-- Node.js 18+
-- Claude Code (for sessions to exist)
-- `gh` CLI (only for the `gist` command)
+```
+your-project/
+└── .claude/
+    ├── settings.json              ← Stop hook configured here
+    ├── hooks/
+    │   ├── session-analyzer.ts    ← entry point
+    │   ├── config.json            ← your configuration
+    │   └── lib/
+    │       ├── types.ts
+    │       ├── transcript-parser.ts
+    │       ├── claude-analyzer.ts
+    │       ├── skill-updater.ts
+    │       └── session-writer.ts
+    ├── skills/session-learning/
+    │   └── SKILL.md               ← rolling learnings (auto-populated)
+    └── session-learnings/
+        └── *.md                   ← per-session detail files
+```
